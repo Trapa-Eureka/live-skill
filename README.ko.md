@@ -142,7 +142,7 @@ npm run smoke   # 실 Claude로 samples/manual.pdf를 컴파일하고 게이트 
 
 ## 상태
 
-현재 릴리스: [`live-skills` 0.1.2](https://www.npmjs.com/package/live-skills) (2026-09-07). v0.1(컴파일, 품질 게이트, CLI 명령 4종)은 구현·검수(코드·보안·보안 아키텍처)·실 LLM 실행 검증까지 마쳤습니다. 다음은 v0.2(소스 워처·증분 재컴파일)와 v0.3(MCP 서빙)입니다. `CHANGELOG.md`와 `docs/SPEC.md` §7 참조.
+현재 릴리스: [`live-skills` 0.1.3](https://www.npmjs.com/package/live-skills) (2026-12-23). v0.1(컴파일, 품질 게이트, CLI 명령 4종)은 구현·검수(코드·보안·보안 아키텍처)·실 LLM 실행 검증까지 마쳤습니다. 다음은 v0.2(소스 워처·증분 재컴파일)와 v0.3(MCP 서빙)입니다. `CHANGELOG.md`와 `docs/SPEC.md` §7 참조.
 
 ## 라이선스
 

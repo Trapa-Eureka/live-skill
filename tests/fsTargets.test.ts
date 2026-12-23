@@ -299,6 +299,7 @@ describe("writeSkill — symlink boundary (A2, acceptance criteria; semantics af
     const elsewhere = join(dir, "elsewhere");
     await mkdir(outDir);
     await mkdir(elsewhere);
+    await writeFile(join(outDir, "manifest.json"), JSON.stringify(manifest));
     await symlink(elsewhere, join(outDir, "chapters"));
     const withChapter: AssembledFile[] = [
       ...files,
@@ -317,6 +318,7 @@ describe("writeSkill — symlink boundary (A2, acceptance criteria; semantics af
     const victim = join(dir, "victim.md");
     await mkdir(outDir);
     await writeFile(victim, "keep me");
+    await writeFile(join(outDir, "manifest.json"), JSON.stringify(manifest));
     await symlink(victim, join(outDir, "SKILL.md"));
 
     await writeSkill(outDir, files, manifest, { force: true });

@@ -5,6 +5,7 @@
 import { Command, Option } from "commander";
 import { ClaudeLlmProvider } from "../adapters/llmProvider.js";
 import {
+  checkOutDir,
   collectInputFiles,
   readManifest,
   readSkillDir,
@@ -86,6 +87,7 @@ export function buildProgram(): Command {
             config,
             resolveTargetDir,
             tempSkillDir,
+            checkOutDir,
             writeSkill,
           },
         );

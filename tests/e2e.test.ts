@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createExtractors } from "../src/adapters/extractors/index.js";
 import {
+  checkOutDir,
   collectInputFiles,
   readManifest,
   readSkillDir,
@@ -52,6 +53,7 @@ function realDeps(overrides: Partial<CompileDeps> & Pick<CompileDeps, "llm">): C
     config: loadConfig({ QA_PER_SECTION: "1" }),
     resolveTargetDir,
     tempSkillDir,
+    checkOutDir,
     writeSkill,
     ...overrides,
   };

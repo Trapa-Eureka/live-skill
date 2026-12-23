@@ -18,9 +18,15 @@ const ENTITIES: Record<string, string> = {
   "&nbsp;": " ",
 };
 
+interface Row {
+  cells: string[];
+  hasHeading: boolean;
+}
+
 /**
  * Turns the HTML mammoth produced into Markdown-like blocks (linear tag scan): headings keep their
- * level, links become [text](url), ordered lists keep their numbers, nested lists keep their indent.
+ * level, links become [text](url), ordered lists keep their numbers, nested lists keep their indent, and
+ * a table row becomes one line with tab-separated cells (a row holding a heading is left in blocks).
  */
 export function htmlToBlocks(html: string): string {
   const decode = (t: string): string =>
@@ -29,9 +35,13 @@ export function htmlToBlocks(html: string): string {
   let out = "";
   let heading: number | undefined;
   let headingText = "";
-  let href: string | undefined;
+  // One entry per open <a>; undefined for an anchor without href (a Word bookmark).
+  const links: (string | undefined)[] = [];
+  const rows: Row[] = [];
+  const cells: string[] = []; // text of the open table cells, innermost last
   const push = (t: string): void => {
     if (heading !== undefined) headingText += t;
+    else if (cells.length > 0) cells.push(`${cells.pop() ?? ""}${t}`);
     else out += t;
   };
   for (const m of html.matchAll(/<\/?([a-z][a-z0-9]*)\b([^>]*)>|[^<]+/giu)) {
@@ -47,8 +57,10 @@ export function htmlToBlocks(html: string): string {
         heading = Number(name.slice(1));
         headingText = "";
       } else {
-        out += `\n\n${"#".repeat(heading ?? 1)} ${headingText.trim()}\n\n`;
+        const line = `\n\n${"#".repeat(heading ?? 1)} ${headingText.trim()}\n\n`;
         heading = undefined;
+        for (const row of rows) row.hasHeading = true;
+        push(line);
       }
     } else if (name === "br") push("\n");
     else if (name === "ul" || name === "ol") {
@@ -67,15 +79,34 @@ export function htmlToBlocks(html: string): string {
     } else if (name === "a") {
       if (!closing) {
         const found = /href\s*=\s*"([^"]*)"|href\s*=\s*'([^']*)'/iu.exec(attrs ?? "");
-        href = decode(found?.[1] ?? found?.[2] ?? "");
-        push("[");
+        const href = found === null ? undefined : decode(found[1] ?? found[2] ?? "");
+        links.push(href);
+        if (href !== undefined) push("[");
       } else {
-        push(href === undefined || href === "" ? "]" : `](${href})`);
-        href = undefined;
+        const href = links.pop();
+        if (href !== undefined) push(href === "" ? "]" : `](${href})`);
+      }
+    } else if (name === "table") push("\n\n");
+    else if (name === "tr") {
+      if (!closing) rows.push({ cells: [], hasHeading: false });
+      else {
+        const row = rows.pop();
+        if (row === undefined) continue;
+        if (row.hasHeading) push(`${row.cells.join("\n\n")}\n\n`);
+        else {
+          const texts = row.cells.map((c) => c.replace(/\s+/gu, " ").trim());
+          // An empty row would leave a blank line and split the table into separate blocks.
+          // A leading "#" followed by the tab would read as a Markdown heading.
+          if (texts.some((t) => t !== "")) push(`${texts.join("\t").replace(/^#/u, "\\#")}\n`);
+        }
       }
     } else if (name === "td" || name === "th") {
-      if (closing) push("\t");
-    } else if (closing && ["p", "tr", "div", "blockquote", "table"].includes(name)) push("\n\n");
+      if (!closing) cells.push("");
+      else {
+        const text = cells.pop() ?? "";
+        rows[rows.length - 1]?.cells.push(text);
+      }
+    } else if (closing && ["p", "div", "blockquote"].includes(name)) push("\n\n");
   }
   return out;
 }

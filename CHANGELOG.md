@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-23
+
+### Changed
+
+- `compile --force` now overwrites a non-empty folder only if it is a live-skill output (it has a valid `manifest.json`). An `--out` path that exists and is not a folder is always refused.
+
+### Fixed
+
+- `--force` no longer deletes a regular file, or a folder that live-skill did not create, given as `--out`.
+- A `manifest.json` that is a named pipe is refused instead of blocking `report` and `eval`.
+- A `manifest.json` with broken syntax is reported with the cause and how to fix it.
+- `compile` refuses an unusable `--out` before making any LLM call, and a path below a file is reported with the cause and how to fix it.
+- Word headings with a bookmark are no longer extracted as `[]Title`.
+- Each row of a Word table is extracted as one line instead of one paragraph per cell.
+
 ## [0.1.2] - 2026-09-07
 
 Documentation-only release so the npm page matches the repository README.
@@ -33,6 +48,7 @@ First public release, published to npm as `live-skills`.
 - Cost and safety limits: `MAX_LLM_CALLS` enforced during the run, input size limits, parser timeouts, prompt data/instruction boundaries, and stale/tampered detection for compiled output.
 - Claude as the default LLM provider via `ANTHROPIC_API_KEY`; the automated test suite runs against a scripted mock LLM with no network access.
 
+[0.1.3]: https://github.com/Trapa-Eureka/live-skill/releases/tag/v0.1.3
 [0.1.2]: https://github.com/Trapa-Eureka/live-skill/releases/tag/v0.1.2
 [0.1.1]: https://github.com/Trapa-Eureka/live-skill/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Trapa-Eureka/live-skill/releases/tag/v0.1.0

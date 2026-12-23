@@ -568,6 +568,7 @@ describe("runCompile — exit codes + gate-fail temp dir (acceptance criteria)",
       config: loadConfig({ QA_PER_SECTION: "1" }),
       resolveTargetDir: (target, slug) => `/target/${target}/${slug}`,
       tempSkillDir: (slug) => Promise.resolve(`/tmp/live-skill-${slug}-abc123`),
+      checkOutDir: () => Promise.resolve(),
       writeSkill: () => Promise.resolve(),
       ...overrides,
     };
