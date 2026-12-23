@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.3] - 2026-12-23
 
 ### Changed
 
@@ -48,6 +48,7 @@ First public release, published to npm as `live-skills`.
 - Cost and safety limits: `MAX_LLM_CALLS` enforced during the run, input size limits, parser timeouts, prompt data/instruction boundaries, and stale/tampered detection for compiled output.
 - Claude as the default LLM provider via `ANTHROPIC_API_KEY`; the automated test suite runs against a scripted mock LLM with no network access.
 
+[0.1.3]: https://github.com/Trapa-Eureka/live-skill/releases/tag/v0.1.3
 [0.1.2]: https://github.com/Trapa-Eureka/live-skill/releases/tag/v0.1.2
 [0.1.1]: https://github.com/Trapa-Eureka/live-skill/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Trapa-Eureka/live-skill/releases/tag/v0.1.0

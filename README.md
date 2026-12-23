@@ -59,7 +59,7 @@ npm run cli -- report ./my-skill       # print the last quality-gate report
 npm run cli -- eval ./my-skill         # re-grade an existing skill
 ```
 
-`compile` writes the skill to `--out` (or `~/.claude/skills/<slug>` / `~/.agents/skills/<slug>` by default) only if the quality gate passes. On failure it preserves the output in a temp directory instead, alongside a report naming the weak chapter(s).
+`compile` writes the skill to `--out` (or `~/.claude/skills/<slug>` / `~/.agents/skills/<slug>` by default) only if the quality gate passes. On failure it preserves the output in a temp directory instead, alongside a report naming the weak chapter(s). `--force` replaces the whole skill folder, including any files you added to it.
 
 ## Real-LLM smoke test (human only, costs money)
 
@@ -142,7 +142,7 @@ Any body of text you have the rights to compile can become a skill; the gate the
 
 ## Status
 
-Current release: [`live-skills` 0.1.2](https://www.npmjs.com/package/live-skills) (2026-09-07). v0.1 — compile, quality gate, and the four CLI commands — is implemented, reviewed (code, security, security architecture), and verified with a real-LLM run of the bundled sample. Next: v0.2 (source watcher and incremental recompilation) and v0.3 (MCP serving); see `CHANGELOG.md` and `docs/SPEC.md` §7.
+Current release: [`live-skills` 0.1.3](https://www.npmjs.com/package/live-skills) (2026-12-23). v0.1 — compile, quality gate, and the four CLI commands — is implemented, reviewed (code, security, security architecture), and verified with a real-LLM run of the bundled sample. Next: v0.2 (source watcher and incremental recompilation) and v0.3 (MCP serving); see `CHANGELOG.md` and `docs/SPEC.md` §7.
 
 ## License
 
