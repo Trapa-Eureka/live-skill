@@ -38,6 +38,8 @@ export interface CompileDeps {
   resolveTargetDir: (target: "claude" | "agents", slug: string) => string;
   /** Returns a freshly created empty temporary directory (mkdtemp), DESIGN §6 A1. */
   tempSkillDir: (slug: string) => Promise<string>;
+  /** Rejects an unusable --out before any LLM call, without touching the disk (DESIGN §6 H2). */
+  checkOutDir: (outDir: string, force: boolean) => Promise<void>;
   writeSkill: (
     outDir: string,
     files: readonly AssembledFile[],
@@ -47,6 +49,15 @@ export interface CompileDeps {
 }
 
 export async function runCompile(opts: CompileOptions, deps: CompileDeps): Promise<number> {
+  if (opts.out !== undefined) {
+    try {
+      await deps.checkOutDir(opts.out, opts.force);
+    } catch (e) {
+      deps.out(e instanceof Error ? e.message : "Could not check the output path.");
+      return 1;
+    }
+  }
+
   let sources: SourceFile[];
   try {
     const absolutePaths = await deps.collectInputFiles(opts.paths);

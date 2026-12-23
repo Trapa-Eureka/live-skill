@@ -64,6 +64,82 @@ describe("htmlToBlocks", () => {
   });
 });
 
+const heading = (inner: string): string =>
+  `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${inner}</w:p>`;
+const bookmark = (name: string): string =>
+  `<w:bookmarkStart w:id="0" w:name="${name}"/><w:bookmarkEnd w:id="0"/>`;
+const cell = (...content: string[]): string => `<w:tc>${content.join("")}</w:tc>`;
+const row = (...cells: string[]): string => `<w:tr>${cells.join("")}</w:tr>`;
+const table = (...rows: string[]): string => `<w:tbl>${rows.join("")}</w:tbl>`;
+
+async function sections(body: string) {
+  const result = await new DocxExtractor().extract(await makeDocx(body));
+  if (!result.ok) throw new Error(result.error.kind);
+  return result.value.sections.map(({ heading: h, text }) => ({ heading: h, text }));
+}
+
+describe("DocxExtractor: bookmarks", () => {
+  it("leaves no brackets for a bookmark in a heading or a paragraph", async () => {
+    const body =
+      heading(`${bookmark("_Toc1")}<w:r><w:t>Title</w:t></w:r>`) +
+      `<w:p>${bookmark("note")}<w:r><w:t>Body text.</w:t></w:r></w:p>`;
+    expect(await sections(body)).toEqual([{ heading: "Title", text: "Body text." }]);
+  });
+
+  it("keeps a link that wraps a bookmark", () => {
+    expect(htmlToBlocks('<a href="#s"><a id="b"></a>this</a> <a id="c"></a>end')).toBe(
+      "[this](#s) end",
+    );
+  });
+
+  it("keeps an internal link as a link", async () => {
+    const body = `<w:p><w:hyperlink w:anchor="spot"><w:r><w:t>see here.</w:t></w:r></w:hyperlink></w:p>`;
+    expect(await sections(body)).toEqual([{ heading: "", text: "[see here.](#spot)" }]);
+  });
+});
+
+describe("DocxExtractor: tables", () => {
+  it("puts each row on one line, cells separated by tabs", async () => {
+    const body =
+      heading("<w:r><w:t>Limits</w:t></w:r>") +
+      table(
+        row(cell(paragraph("Item")), cell(paragraph("Limit"))),
+        row(cell(paragraph("Load")), cell(paragraph("20 kg"), paragraph("per shelf"))),
+        row(cell("<w:p/>"), cell("<w:p/>")),
+        row(cell(paragraph("Depth")), cell("<w:p/>"), cell(paragraph("30 cm"))),
+      ) +
+      paragraph("After the table.");
+    expect(await sections(body)).toEqual([
+      {
+        heading: "Limits",
+        text: "Item\tLimit\nLoad\t20 kg per shelf\nDepth\t\t30 cm\n\nAfter the table.",
+      },
+    ]);
+  });
+
+  it("flattens lists, line breaks and nested tables inside a cell", () => {
+    const html =
+      "<table><tr><td><p>k</p></td><td><ul><li>a</li><li>b<br />c</li></ul>" +
+      "<table><tr><td><p>x</p></td><td><p>y</p></td></tr></table></td></tr></table>";
+    expect(htmlToBlocks(html).trim()).toBe("k\t- a - b c x y");
+  });
+
+  it('does not turn a row that starts with "#" into a heading', async () => {
+    const body =
+      heading("<w:r><w:t>Parts</w:t></w:r>") +
+      table(
+        row(cell(paragraph("#")), cell(paragraph("Item"))),
+        row(cell(paragraph("1")), cell(paragraph("Bolt"))),
+      );
+    expect(await sections(body)).toEqual([{ heading: "Parts", text: "\\#\tItem\n1\tBolt" }]);
+  });
+
+  it("keeps a heading inside a table cell as a heading", async () => {
+    const body = table(row(cell(heading("<w:r><w:t>Setup</w:t></w:r>"), paragraph("Plug it in."))));
+    expect(await sections(body)).toEqual([{ heading: "Setup", text: "Plug it in." }]);
+  });
+});
+
 describe("DocxExtractor: what it accepts", () => {
   it.each([
     ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "noext", true],

@@ -23,9 +23,10 @@ import {
   rename,
   rm,
   rmdir,
+  stat,
   type FileHandle,
 } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, parse, relative, sep } from "node:path";
 import {
   SLUG_MAX_LENGTH,
   SLUG_PATTERN,
@@ -256,6 +257,32 @@ function notADirectory(path: string): FsTargetError {
   );
 }
 
+function belowNonDirectory(outDir: string, blocker: string): FsTargetError {
+  return new FsTargetError(
+    "not_a_directory",
+    `refusing to write to "${outDir}" — "${blocker}" is not a directory, so nothing can be created below it. Fix: choose a different --out directory.`,
+  );
+}
+
+/** Throws when outDir cannot be created because the nearest existing ancestor is not a directory (a
+ * file, a link to one, or a dangling link). */
+async function assertCreatable(outDir: string): Promise<void> {
+  for (let p = dirname(outDir); ; p = dirname(p)) {
+    try {
+      if ((await stat(p)).isDirectory()) return;
+      throw belowNonDirectory(outDir, p);
+    } catch (e) {
+      // ENOTDIR: a file sits further up, so keep walking until it is the one being looked at.
+      if (hasErrnoCode(e, "ENOTDIR")) continue;
+      if (!hasErrnoCode(e, "ENOENT")) throw e;
+      // stat follows links: a path that lstat still finds is a dangling link.
+      if ((await lstat(p).catch(() => undefined)) !== undefined) {
+        throw belowNonDirectory(outDir, p);
+      }
+    }
+  }
+}
+
 function notASkillDir(dir: string, reason: string): FsTargetError {
   return new FsTargetError(
     "not_a_skill_dir",
@@ -284,6 +311,55 @@ async function assertReplaceable(target: string, force: boolean): Promise<boolea
   return true;
 }
 
+/** The path writeSkill would end up at, found without creating anything. Components are taken one
+ * at a time as the OS does: a link is followed before a ".." after it, and a component that does not
+ * exist yet is kept literally (writeSkill creates it). Throws when a component would have to be
+ * created or entered below something that is not a directory. */
+async function resolvePhysical(outDir: string): Promise<string> {
+  const { root } = parse(outDir);
+  const parts = outDir
+    .slice(root.length)
+    .split(sep === "/" ? "/" : /[/\\]/u)
+    .filter((p) => p !== "" && p !== ".");
+  let current = await realpath(root === "" ? "." : root);
+  for (const part of parts) {
+    const info = await stat(current).catch((e: unknown) => {
+      if (hasErrnoCode(e, "ENOENT")) return undefined;
+      throw e;
+    });
+    // A dangling link has no stat result but cannot be created below either.
+    const dangling =
+      info === undefined && (await lstat(current).catch(() => undefined)) !== undefined;
+    if (dangling || info?.isDirectory() === false) throw belowNonDirectory(outDir, current);
+    if (part === "..") {
+      current = dirname(current);
+      continue;
+    }
+    const next = join(current, part);
+    try {
+      current = await realpath(next);
+    } catch (e) {
+      if (!hasErrnoCode(e, "ENOENT")) throw e;
+      current = next;
+    }
+  }
+  return current;
+}
+
+/** The early --out check, run before any LLM call (DESIGN §6 H2). It applies the refusals of
+ * writeSkill without creating or changing anything; writeSkill still checks again. */
+export async function checkOutDir(outDir: string, force: boolean): Promise<void> {
+  if (outDir === "") {
+    throw new FsTargetError(
+      "not_a_directory",
+      "refusing to write — --out is empty. Fix: pass a directory path, or leave --out off.",
+    );
+  }
+  const target = await resolvePhysical(outDir);
+  await assertReplaceable(target, force);
+  if (!force && (await dirHasContent(target))) throw alreadyExists(outDir);
+}
+
 /** Pins outDir to its real path. If it exists, realpath (for a link, the directory the link points at
  * is what gets replaced; the link itself stays). If not, creates the parent and returns the parent's
  * realpath + basename. */
@@ -291,7 +367,8 @@ async function resolveOutRoot(outDir: string): Promise<string> {
   try {
     return await realpath(outDir);
   } catch (e) {
-    if (!hasErrnoCode(e, "ENOENT")) throw e;
+    if (!hasErrnoCode(e, "ENOENT") && !hasErrnoCode(e, "ENOTDIR")) throw e;
+    await assertCreatable(outDir);
     await mkdir(dirname(outDir), { recursive: true });
     return join(await realpath(dirname(outDir)), basename(outDir));
   }

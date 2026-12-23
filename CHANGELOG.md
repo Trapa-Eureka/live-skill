@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - `--force` no longer deletes a regular file, or a folder that live-skill did not create, given as `--out`.
 - A `manifest.json` that is a named pipe is refused instead of blocking `report` and `eval`.
 - A `manifest.json` with broken syntax is reported with the cause and how to fix it.
+- `compile` refuses an unusable `--out` before making any LLM call, and a path below a file is reported with the cause and how to fix it.
+- Word headings with a bookmark are no longer extracted as `[]Title`.
+- Each row of a Word table is extracted as one line instead of one paragraph per cell.
 
 ## [0.1.2] - 2026-09-07
 
