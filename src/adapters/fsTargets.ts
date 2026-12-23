@@ -39,6 +39,8 @@ import type { SkillFile } from "../core/validator.js";
 
 export type FsTargetErrorKind =
   | "already_exists"
+  | "not_a_directory"
+  | "not_a_skill_dir"
   | "escapes_out_dir"
   | "unsafe_slug"
   | "symlink_refused"
@@ -82,6 +84,9 @@ export class FsTargetError extends Error {
 
 // O_NOFOLLOW is POSIX-only; on platforms without it (Windows) it is 0, which makes this a plain open.
 const O_NOFOLLOW = "O_NOFOLLOW" in constants ? constants.O_NOFOLLOW : 0;
+// Without O_NONBLOCK, opening a named pipe for reading waits for a writer, so the regular-file check
+// after the open would never be reached. Regular files are unaffected. POSIX-only, like O_NOFOLLOW.
+const O_NONBLOCK = "O_NONBLOCK" in constants ? constants.O_NONBLOCK : 0;
 
 function hasErrnoCode(e: unknown, code: string): boolean {
   return e instanceof Error && "code" in e && e.code === code;
@@ -209,7 +214,7 @@ async function readFileNoFollow(
   path: string,
   maxBytes: number = INPUT_LIMITS.maxFileBytes,
 ): Promise<Buffer> {
-  const handle = await openNoFollow(path, constants.O_RDONLY);
+  const handle = await openNoFollow(path, constants.O_RDONLY | O_NONBLOCK);
   try {
     const info = await handle.stat();
     if (!info.isFile()) throw notRegularFile(path);
@@ -244,14 +249,39 @@ function alreadyExists(dir: string): FsTargetError {
   );
 }
 
-async function pathExists(path: string): Promise<boolean> {
+function notADirectory(path: string): FsTargetError {
+  return new FsTargetError(
+    "not_a_directory",
+    `refusing to write to "${path}" — it exists and is not a directory, and --force does not replace it. Fix: choose a different --out directory.`,
+  );
+}
+
+function notASkillDir(dir: string, reason: string): FsTargetError {
+  return new FsTargetError(
+    "not_a_skill_dir",
+    `refusing to overwrite "${dir}" — it is not empty and has no readable live-skill manifest.json, so --force will not delete it. Fix: choose a different --out directory, or remove this one yourself if nothing in it is needed. (${reason})`,
+  );
+}
+
+/** Throws unless target may be replaced: it is missing, or it is a directory that, under force, is
+ * empty or holds a live-skill manifest.json (guardrail 5, DESIGN §6 H1). Returns whether it exists. */
+async function assertReplaceable(target: string, force: boolean): Promise<boolean> {
   try {
-    await lstat(path);
-    return true;
+    if (!(await lstat(target)).isDirectory()) throw notADirectory(target);
   } catch (e) {
     if (hasErrnoCode(e, "ENOENT")) return false;
     throw e;
   }
+  if (force && (await dirHasContent(target))) {
+    try {
+      await readManifest(target);
+    } catch (e) {
+      // The cause only: its own "Fix:" advice would contradict the one in this message.
+      const reason = e instanceof Error ? e.message : String(e);
+      throw notASkillDir(target, reason.split(" Fix:")[0] ?? reason);
+    }
+  }
+  return true;
 }
 
 /** Pins outDir to its real path. If it exists, realpath (for a link, the directory the link points at
@@ -276,7 +306,8 @@ function isRenameOverNonEmpty(e: unknown): boolean {
  * the same parent, so each step is atomic. */
 async function swapIntoPlace(staging: string, target: string, force: boolean): Promise<void> {
   let old: string | undefined;
-  if (force && (await pathExists(target))) {
+  // Checked again right before the move: the target may have changed while staging was written.
+  if (force && (await assertReplaceable(target, force))) {
     // Move the previous generation aside as a whole. The name is a path that does not exist, so
     // the rename works anywhere.
     old = join(
@@ -307,8 +338,9 @@ async function swapIntoPlace(staging: string, target: string, force: boolean): P
   if (old !== undefined) await rm(old, { recursive: true, force: true });
 }
 
-/** Writes AssembledFile[] plus the Manifest to outDir. Without force, an existing non-empty directory
- * is refused. A3: every output is first written to a staging directory under the same parent, then
+/** Writes AssembledFile[] plus the Manifest to outDir. An existing path that is not a directory is
+ * always refused. A non-empty directory is refused without force, and with force unless it holds a
+ * live-skill manifest.json. A3: every output is first written to a staging directory under the same parent, then
  * swapped in with rename as a whole, so outDir is always either the entire previous generation or
  * the entire new one (no partial writes, stale files, or check-then-write races). Nothing is written
  * inside the existing tree, so the A2 link checks only need to cover the staging directory. */
@@ -329,12 +361,13 @@ export async function writeSkill(
   // 1) All string-level boundary checks first: if any path points outside, the disk is not touched.
   for (const f of all) assertRelativeWithin(outDir, f.path);
 
-  // 2) Early refusal, for a friendly message. The rename below is the final verdict: if the directory
-  //    fills up in between, ENOTEMPTY catches it.
-  if (!force && (await dirHasContent(outDir))) throw alreadyExists(outDir);
+  // 2) Early refusal, before anything is staged. For force the check is repeated at the swap; without
+  //    force the rename there is the final verdict (ENOTEMPTY if the directory filled up meanwhile).
+  const target = await resolveOutRoot(outDir);
+  await assertReplaceable(target, force);
+  if (!force && (await dirHasContent(target))) throw alreadyExists(outDir);
 
   // 3) Stage under the same parent as the real target (rename is atomic only on the same filesystem).
-  const target = await resolveOutRoot(outDir);
   const staging = await mkdtemp(join(dirname(target), `.${basename(target)}.live-skill-staging-`));
 
   try {
@@ -448,11 +481,21 @@ export async function readSkillDir(dir: string): Promise<SkillFile[]> {
   return files;
 }
 
-/** Reads dir/manifest.json and returns it as a validated Manifest. Throws when it is missing, does
- * not match the schema, or is a link. */
+/** Reads dir/manifest.json and returns it as a validated Manifest. Throws when it is missing, is a
+ * link or not a regular file, is not valid JSON, or does not match the schema. */
 export async function readManifest(dir: string): Promise<Manifest> {
   const raw = (await readFileNoFollow(join(dir, "manifest.json"))).toString("utf-8");
-  const result = manifestSchema.safeParse(JSON.parse(raw) as unknown);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    const detail = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      `manifest.json in "${dir}" is not valid JSON — ${detail}. Fix: restore the file from the compile output, or compile again into a new --out directory.`,
+      { cause: e },
+    );
+  }
+  const result = manifestSchema.safeParse(parsed);
   if (!result.success) {
     // B6: a manifest that is off not only in shape but in meaning (aggregate mismatch, verdict rules,
     // cross-references) is refused here, closing the path by which a tampered or corrupted manifest
@@ -463,7 +506,7 @@ export async function readManifest(dir: string): Promise<Manifest> {
       .map((i) => `${i.path.map(String).join(".") || "manifest"}: ${i.message}`)
       .join("; ");
     throw new Error(
-      `manifest.json in "${dir}" is not a valid live-skill manifest — ${detail}. Fix: re-run compile; if the file was edited by hand, restore it from the compile output.`,
+      `manifest.json in "${dir}" is not a valid live-skill manifest — ${detail}. Fix: restore the file from the compile output, or compile again into a new --out directory.`,
     );
   }
   return result.data;

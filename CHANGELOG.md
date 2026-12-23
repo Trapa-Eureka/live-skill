@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `compile --force` now overwrites a non-empty folder only if it is a live-skill output (it has a valid `manifest.json`). An `--out` path that exists and is not a folder is always refused.
+
+### Fixed
+
+- `--force` no longer deletes a regular file, or a folder that live-skill did not create, given as `--out`.
+- A `manifest.json` that is a named pipe is refused instead of blocking `report` and `eval`.
+- A `manifest.json` with broken syntax is reported with the cause and how to fix it.
+
 ## [0.1.2] - 2026-09-07
 
 Documentation-only release so the npm page matches the repository README.

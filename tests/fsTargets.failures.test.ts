@@ -22,10 +22,10 @@ import { collectInputFiles, readSourceFile, writeSkill } from "../src/adapters/f
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
-  return { ...actual, rename: vi.fn(actual.rename) };
+  return { ...actual, mkdtemp: vi.fn(actual.mkdtemp), rename: vi.fn(actual.rename) };
 });
 
-const { rename: realRename } = await vi.importActual<typeof FsPromises>("node:fs/promises");
+const { mkdtemp: realMkdtemp, rename: realRename } = await vi.importActual<typeof FsPromises>("node:fs/promises");
 
 const generation = (content: string): AssembledFile[] => [
   { path: "SKILL.md", content, estimatedTokens: 2 },
@@ -107,6 +107,28 @@ describe("writeSkill: a failing swap never loses the previous generation", () =>
     expect(left).toHaveLength(1);
     expect(left[0]).toMatch(/^\.skill\.live-skill-old-[0-9a-f]{12}$/u);
     expect(await skillText(join(dir, left[0] ?? ""))).toBe("# v1\n");
+  });
+
+  it.each([
+    ["a regular file", "not_a_directory"],
+    ["a folder that is not a skill", "not_a_skill_dir"],
+  ])("with --force, refuses when the target turns into %s during staging", async (_, kind) => {
+    await writeSkill(outDir, v1, manifestFor(v1));
+    const theirs = kind === "not_a_directory" ? outDir : join(outDir, "theirs.md");
+    vi.mocked(mkdtemp).mockImplementationOnce(async (prefix) => {
+      // Another writer replaces the target after the early check.
+      await rm(outDir, { recursive: true });
+      if (theirs !== outDir) await mkdir(outDir);
+      await writeFile(theirs, "keep me");
+      return realMkdtemp(prefix);
+    });
+
+    await expect(writeSkill(outDir, v2, manifestFor(v2), { force: true })).rejects.toMatchObject({
+      kind,
+    });
+
+    expect(await readFile(theirs, "utf-8")).toBe("keep me");
+    expect(await readdir(dir)).toEqual(["skill"]);
   });
 
   it("without --force, refuses when the directory fills up after the early check", async () => {
