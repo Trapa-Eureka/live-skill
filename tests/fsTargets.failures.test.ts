@@ -1,6 +1,6 @@
 // Failure paths of the fs adapter: what survives on disk when the --force swap breaks halfway
 // (guardrail 5, DESIGN §6 A3), and refusal of things that are not regular files (A2). The real fs is
-// used; only rename is wrapped so that a chosen step can be made to fail.
+// used; only mkdtemp and rename are wrapped so that a chosen step can be made to fail.
 import { execFileSync } from "node:child_process";
 import type * as FsPromises from "node:fs/promises";
 import {
@@ -25,7 +25,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...actual, mkdtemp: vi.fn(actual.mkdtemp), rename: vi.fn(actual.rename) };
 });
 
-const { mkdtemp: realMkdtemp, rename: realRename } = await vi.importActual<typeof FsPromises>("node:fs/promises");
+const { mkdtemp: realMkdtemp, rename: realRename } =
+  await vi.importActual<typeof FsPromises>("node:fs/promises");
 
 const generation = (content: string): AssembledFile[] => [
   { path: "SKILL.md", content, estimatedTokens: 2 },
@@ -51,8 +52,8 @@ let dir: string;
 let outDir: string;
 
 beforeEach(async () => {
-  vi.mocked(rename).mockReset();
-  vi.mocked(rename).mockImplementation(realRename);
+  vi.mocked(mkdtemp).mockReset().mockImplementation(realMkdtemp);
+  vi.mocked(rename).mockReset().mockImplementation(realRename);
   dir = await realpath(await mkdtemp(join(tmpdir(), "live-skill-fsfail-")));
   outDir = join(dir, "skill");
 });
